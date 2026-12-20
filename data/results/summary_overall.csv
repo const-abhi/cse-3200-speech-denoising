@@ -1,0 +1,5 @@
+method,pesq,stoi,snr_gain
+noisy,1.28,0.852,0.0
+spec_sub,1.499,0.85,4.576
+wiener,1.427,0.849,3.423
+cnn,1.943,0.879,8.343
