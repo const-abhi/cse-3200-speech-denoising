@@ -28,3 +28,4 @@ data/processed/
 # Temporary files
 *.tmp
 *.log
+data/processed/
