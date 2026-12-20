@@ -1,4 +1,4 @@
-import sys, csv, time
+import sys, csv, time, subprocess, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -52,9 +52,24 @@ def run_methods(noisy):
     return out
 
 
-st.title("Speech denoising: classical DSP vs lightweight CNN")
-tab1, tab2 = st.tabs(["Test-set mixture", "Upload a noisy WAV"])
+def load_audio(data, suffix=".wav"):
+    """Decode uploaded or recorded bytes to a 16 kHz mono array (max 30 s)."""
+    with tempfile.TemporaryDirectory() as d:
+        src = Path(d) / f"in{suffix}"
+        src.write_bytes(data)
+        try:
+            x, _ = librosa.load(src, sr=SR, duration=30)
+        except Exception:
+            dst = Path(d) / "out.wav"      # macOS fallback for m4a/aac/mp3
+            subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16", str(src), str(dst)], check=True)
+            x, _ = librosa.load(dst, sr=SR, duration=30)
+    return x
 
+
+st.title("Speech denoising: classical DSP vs lightweight CNN")
+tab1, tab2 = st.tabs(["Test-set mixture", "Record or upload your own"])
+
+# ---------- Tab 1: controlled test-set mixture with scores ----------
 with tab1:
     c1, c2, c3 = st.columns(3)
     clip = c1.selectbox("Test utterance", test_clips(), format_func=lambda p: Path(p).name)
@@ -83,12 +98,28 @@ with tab1:
             play(name, y)
             show_spec(y, name)
 
+# ---------- Tab 2: your own audio (microphone or file) ----------
 with tab2:
-    up = st.file_uploader("Noisy speech (WAV)", type=["wav"])
-    st.info("Uploaded audio has no clean reference, so PESQ and STOI are not computed. "
-            "The classical methods assume the first ~100 ms contains noise only.")
-    if up:
-        x, _ = librosa.load(up, sr=SR)
+    st.info("Your audio has no clean reference, so PESQ and STOI are not computed. "
+            "The classical methods assume the first ~100 ms contains noise only, so start recording "
+            "a moment before you speak. The CNN was trained on studio speech with synthetic noise, "
+            "so a laptop microphone (different microphone, reverberation) is outside its training conditions.")
+    left, right = st.columns(2)
+    rec = right.audio_input("Record from your microphone")
+    up = left.file_uploader("Or upload a file", type=["wav", "mp3", "m4a", "flac", "ogg"])
+    source = rec or up          # a fresh recording takes priority over an uploaded file
+
+    if source:
+        suffix = Path(getattr(source, "name", "") or "").suffix or ".wav"
+        try:
+            x = load_audio(source.getvalue(), suffix)
+        except Exception as e:
+            st.error(f"Could not decode this audio: {e}")
+            st.stop()
+        if len(x) < 2 * N_FFT:
+            st.warning("The audio is too short to process. Please record at least one second.")
+            st.stop()
+
         results = run_methods(x)
         cols = st.columns(4)
         with cols[0]:
