@@ -1,0 +1,202 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{textcomp}
+\usepackage{url}
+\graphicspath{{figures/}{../figures/}}
+
+\begin{document}
+
+\title{Resource-Efficient Speech Denoising Under Real-World Non-Stationary Noise: A Comparative Study of Classical DSP and Lightweight Neural Approaches for Edge Deployment}
+
+\author{
+\IEEEauthorblockN{Abhishek Bhattacharjee, Md Rohanul Hasan Rijon}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+Rajshahi University of Engineering \& Technology\\
+Rajshahi, Bangladesh}
+}
+
+\maketitle
+
+\begin{abstract}
+Speech recorded in everyday environments is corrupted by background noise whose character changes over time, such as passing traffic, crowds, and wind. Classical signal-processing enhancers are cheap but assume slowly varying noise, while neural enhancers can model non-stationary noise but are often considered too expensive for low-power devices. We compare two classical methods, spectral subtraction and Wiener filtering, with a compact convolutional mask estimator of 0.41 million parameters under identical, reproducible noisy-speech conditions. Clean VoiceBank speech is mixed at 0, 5 and 10~dB SNR with traffic, restaurant, public-square and park recordings from DEMAND and wind clips from ESC-50, giving 1{,}500 test mixtures from two unseen speakers. We report PESQ, STOI and SNR improvement together with parameter count, multiply--accumulate operations and single-core latency. Averaged over all conditions, the CNN raises PESQ from 1.280 (noisy) to 1.943, compared with 1.499 and 1.427 for spectral subtraction and Wiener filtering, and is the only method that improves STOI (0.852 to 0.879). Its inference adds about 0.7~ms per four seconds of audio on one core of an Apple M2 Pro over spectral subtraction. Noise in test and training comes from the same recording sessions, the network is non-causal, and results come from a single training run, so we regard the findings as a controlled feasibility study rather than a claim of deployment readiness.
+\end{abstract}
+
+\begin{IEEEkeywords}
+speech enhancement, spectral subtraction, Wiener filter, lightweight neural network, non-stationary noise, PESQ, STOI
+\end{IEEEkeywords}
+
+\section{Introduction}
+Voice interfaces, hearing aids and mobile calls all depend on speech that remains usable in noisy surroundings. Real background noise is rarely constant: a vehicle passes, a crowd swells, wind gusts. Classical enhancers such as spectral subtraction~\cite{boll1979} and Wiener filtering~\cite{loizou2007} estimate the noise spectrum and remove it, which is inexpensive but relies on the noise being predictable from a short observation. Neural enhancers learn the relation between noisy and clean speech from data and have become the dominant approach~\cite{xu2015,wang2014}, but the cost of running them on phones, embedded boards and other low-power devices is a practical concern. A growing body of work therefore designs enhancement models with small parameter counts and compute budgets~\cite{zhen2020,pandey2023,larraza2026}.
+
+This paper asks a deliberately narrow question: \emph{under the same realistic non-stationary noise conditions, how does a lightweight neural denoiser compare with classical DSP in speech quality, intelligibility and computational cost?} Rather than proposing a new architecture, we build a controlled and fully reproducible comparison. Our contributions are:
+\begin{itemize}
+\item a fixed, seeded experiment design that mixes held-out speech with held-out segments of real traffic, restaurant, public-square, park and wind noise at 0, 5 and 10~dB SNR, with every mixture recorded in a manifest;
+\item a side-by-side evaluation of two classical baselines and a 0.41M-parameter CNN using PESQ, STOI and SNR improvement, reported per noise type and per input SNR;
+\item a quality-versus-cost report (parameters, multiply--accumulate operations, model size, latency and real-time factor) measured with the same processing chain for every method;
+\item an honest account of what the experiment does and does not support, including limits on generalisation and on edge-deployment claims.
+\end{itemize}
+Code, manifests and result files are available at \url{https://github.com/const-abhi/cse-3200-speech-denoising}.
+
+\section{Related Work}
+\textbf{Classical enhancement.} Spectral subtraction~\cite{boll1979} subtracts an estimate of the noise magnitude spectrum from the noisy spectrum and is known to leave isolated spectral peaks, the so-called musical noise. Statistical estimators such as the MMSE short-time spectral amplitude estimator~\cite{ephraim1984} and the Wiener filter compute a gain from the a priori signal-to-noise ratio; Loizou's text~\cite{loizou2007} surveys these methods. All of them depend on tracking the noise spectrum, which is hardest when the noise is non-stationary.
+
+\textbf{Neural enhancement.} Deep networks were first used to regress clean spectra from noisy ones~\cite{xu2015}, and masks became a common training target~\cite{wang2014}. Hybrid systems combine a small recurrent network with conventional DSP for real-time operation~\cite{valin2018}, and DeepFilterNet applies learned filters at low complexity~\cite{schroter2022}.
+
+\textbf{Lightweight models.} Zhen et al.~\cite{zhen2020} propose a convolutional-recurrent time-domain model with 1.38 million parameters. Pandey et al.~\cite{pandey2023} train a simple multichannel time-domain recurrent model at scales from 100 thousand to 25 million parameters, with algorithmic latency from 1 to 16~ms. Fast-ULCNet~\cite{larraza2026} targets resource-constrained embedded devices with an ultra-low-complexity recurrent design. These works optimise a model for a benchmark and report its cost. We instead hold a small model fixed and compare it with classical methods across individual noise types, asking where the learned model helps.
+
+\section{Method}
+\subsection{Data and Mixture Generation}
+\textbf{Speech.} We use the clean utterances of the Voice Bank corpus~\cite{veaux2013} as distributed with the VoiceBank--DEMAND release: 28 training speakers (11{,}572 utterances) and two held-out test speakers (824 utterances), originally at 48~kHz. All audio is resampled to 16~kHz. We randomly select 3{,}000 training-speaker utterances (2{,}700 for training, 300 for validation) and 100 utterances from the test speakers. We generate our own noisy mixtures and do not use the noisy files of that release, so our scores are not comparable with published VoiceBank--DEMAND results.
+
+\textbf{Noise.} From DEMAND~\cite{thiemann2013} we use channel~1 of four 300~s recordings: a busy traffic intersection (STRAFFIC), a university restaurant (PRESTO), a public square (SPSQUARE) and a park (NPARK). Each recording is split by time: 0--200~s for training, 200--240~s for validation and 240--300~s for testing. DEMAND has no wind category, so wind noise is taken from the 40 \texttt{wind} clips of ESC-50~\cite{piczak2015}: folds 1--3 for training, fold~4 for validation and fold~5 for testing, concatenated within each split. Noise segments in the test set are therefore disjoint in time from those seen in training, but come from the same recording sessions.
+
+\textbf{Mixing.} A noisy signal is $y[n]=x[n]+\alpha d[n]$, where $x$ is clean speech and $d$ a noise segment starting at a manifest-recorded offset. The scale is
+\begin{equation}
+\alpha=\sqrt{\frac{P_x}{10^{S/10}P_d}},\quad P_x=\tfrac1N\sum_n x^2[n],
+\end{equation}
+with $P_d$ the power of the noise segment and $S\in\{0,5,10\}$~dB. No normalisation or clipping is applied. Measured SNR differed from the target by at most $10^{-5}$~dB on 200 randomly checked mixtures. Training uses three random (noise, SNR) mixtures per utterance (8{,}100), validation one per utterance (300), and the test set contains every utterance with every noise and SNR (100$\times$5$\times$3 = 1{,}500 mixtures). All randomness uses seed 42.
+
+\subsection{Classical Baselines}
+Both baselines operate on a 512-point STFT with hop 256 (32~ms window, 16~ms hop at 16~kHz) and reuse the noisy phase. The noise estimate is taken from the first six frames of each utterance (about 112~ms), assuming they contain no speech. With $|Y|$ the noisy magnitude and $\hat N$ the mean magnitude of those frames, \emph{spectral subtraction} applies the gain $G=\max(1-\hat N/|Y|,\,0.02)$. The \emph{Wiener filter} estimates the a priori SNR as $\hat\xi=\max(|Y|^2/\hat\lambda_d-1,\,0.01)$, where $\hat\lambda_d$ is the mean noise power, and applies $G=\hat\xi/(1+\hat\xi)$. Parameters are fixed and not tuned.
+
+\subsection{Lightweight Neural Denoiser}
+The network treats the 257 frequency bins of the log-compressed magnitude $\log(1+|Y|)$ as channels and applies three 1-D convolutions over time (kernel size 5, 128 hidden channels, ReLU), followed by a sigmoid that outputs a mask in $[0,1]$ per time-frequency bin. The enhanced magnitude is the mask times $|Y|$, combined with the noisy phase for resynthesis. The model has 411{,}393 parameters. The three convolutions give a receptive field of 13 frames, so the model is non-causal with a look-ahead of six frames (about 96~ms).
+
+Training minimises the mean squared error between power-compressed magnitudes,
+\begin{equation}
+\mathcal{L}=\operatorname{mean}\Big(\big(|\hat S|+\epsilon\big)^{0.3}-\big(|S|+\epsilon\big)^{0.3}\Big)^2,
+\end{equation}
+with $\epsilon=10^{-6}$, using Adam~\cite{kingma2015} with learning rate $10^{-3}$, batch size 16, random 2~s crops and 12 epochs. The checkpoint with the lowest validation loss (epoch 11, 0.0109) is used. Training took about 75~s per epoch on the CPU of an Apple M2 Pro. Implementation uses librosa~\cite{mcfee2015} and PyTorch~\cite{paszke2019}.
+
+\subsection{Metrics and Efficiency Measurement}
+Quality is measured with wideband PESQ~\cite{rix2001,itu2007} and intelligibility with STOI~\cite{taal2011}, both against the clean reference. Waveform SNR is $\mathrm{SNR}(x,\hat x)=10\log_{10}\big(\sum x^2/\sum(x-\hat x)^2\big)$ and the SNR improvement is $\Delta\mathrm{SNR}=\mathrm{SNR}(x,\hat x)-\mathrm{SNR}(x,y)$. Efficiency is reported as parameter count, fp32 model size, multiply--accumulate operations (MACs) per second of audio counted over the convolution layers only, and wall-clock latency. Latency is the median of 30 runs after 5 warm-up runs on a 4~s clip, with a single thread, and covers the complete path of STFT, processing and inverse STFT. The real-time factor (RTF) is latency divided by clip duration.
+
+\section{Results}
+Table~\ref{tab:overall} gives results averaged over all 1{,}500 test mixtures. No PESQ computation failed. Spectral subtraction and Wiener filtering raise PESQ by 0.219 and 0.147 and $\Delta$SNR by 4.576 and 3.423~dB, but leave STOI essentially unchanged (0.850 and 0.849 against 0.852 for the noisy input). The CNN raises PESQ by 0.663, STOI by 0.027 and $\Delta$SNR by 8.343~dB, and is therefore ahead of the better classical method by 0.444 PESQ, 0.029 STOI and 3.767~dB.
+
+\begin{table}[t]
+\centering
+\caption{Mean results over all 1{,}500 test mixtures.}
+\label{tab:overall}
+\begin{tabular}{lccc}
+\toprule
+Method & PESQ & STOI & $\Delta$SNR (dB)\\
+\midrule
+Noisy input & 1.280 & 0.852 & --\\
+Spectral subtraction & 1.499 & 0.850 & 4.576\\
+Wiener filter & 1.427 & 0.849 & 3.423\\
+CNN (0.41M) & \textbf{1.943} & \textbf{0.879} & \textbf{8.343}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table*}[t]
+\centering
+\caption{Results by noise type (top) and by input SNR (bottom). NS: noisy input, SS: spectral subtraction, WF: Wiener filter.}
+\label{tab:breakdown}
+\footnotesize
+\begin{tabular}{lcccccccccccc}
+\toprule
+ & \multicolumn{4}{c}{PESQ} & \multicolumn{4}{c}{STOI} & \multicolumn{3}{c}{$\Delta$SNR (dB)}\\
+\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-12}
+Condition & NS & SS & WF & CNN & NS & SS & WF & CNN & SS & WF & CNN\\
+\midrule
+STRAFFIC & 1.297 & 1.612 & 1.507 & \textbf{2.139} & 0.880 & 0.887 & 0.886 & \textbf{0.907} & 5.642 & 4.363 & \textbf{9.336}\\
+SPSQUARE & 1.385 & 1.609 & 1.526 & \textbf{2.152} & 0.884 & 0.879 & 0.880 & \textbf{0.907} & 4.332 & 3.063 & \textbf{10.074}\\
+PRESTO & 1.152 & 1.267 & 1.234 & \textbf{1.648} & 0.774 & 0.767 & 0.767 & \textbf{0.809} & 3.269 & 2.388 & \textbf{5.732}\\
+NPARK & 1.219 & 1.418 & 1.353 & \textbf{1.918} & 0.845 & 0.839 & 0.839 & \textbf{0.876} & 5.364 & 4.026 & \textbf{9.628}\\
+Wind & 1.349 & 1.592 & 1.514 & \textbf{1.859} & 0.874 & 0.877 & 0.876 & \textbf{0.895} & 4.274 & 3.274 & \textbf{6.944}\\
+\midrule
+0 dB & 1.125 & 1.227 & 1.190 & \textbf{1.574} & 0.796 & 0.792 & 0.791 & \textbf{0.829} & 5.182 & 3.758 & \textbf{9.972}\\
+5 dB & 1.242 & 1.450 & 1.382 & \textbf{1.924} & 0.856 & 0.855 & 0.855 & \textbf{0.886} & 4.605 & 3.439 & \textbf{8.452}\\
+10 dB & 1.473 & 1.821 & 1.708 & \textbf{2.332} & 0.903 & 0.903 & 0.902 & \textbf{0.922} & 3.943 & 3.071 & \textbf{6.605}\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_by_noise.png}
+\caption{PESQ, STOI and SNR improvement by noise type for the noisy input and the three enhancement methods.}
+\label{fig:bynoise}
+\end{figure*}
+
+\textbf{By noise type.} Table~\ref{tab:breakdown} shows that the CNN has the highest PESQ, STOI and $\Delta$SNR for every noise type. Restaurant noise (PRESTO) is the most difficult for all methods: the CNN reaches a PESQ of 1.648 and STOI of 0.809, and its $\Delta$SNR of 5.732~dB is the lowest of the five noise types (the others are 6.944~dB or higher), consistent with babble overlapping the speech in time and frequency. The largest $\Delta$SNR values are on the public-square (10.074~dB) and park (9.628~dB) recordings. The classical methods lower STOI slightly on three of the five noise types (public square, restaurant, park) and raise it slightly only on traffic and wind.
+
+\textbf{By input SNR.} All three methods raise PESQ and SNR at each input SNR, while the STOI of the classical methods stays within 0.005 of the noisy input. The SNR improvement shrinks as the input SNR rises (CNN: 9.972, 8.452 and 6.605~dB at 0, 5 and 10~dB), whereas the PESQ gain grows (CNN: 0.449, 0.682 and 0.859; spectral subtraction: 0.102, 0.208 and 0.348; Wiener filter: 0.065, 0.140 and 0.235).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\columnwidth]{fig_training.png}
+\caption{Training and validation loss of the CNN over 12 epochs.}
+\label{fig:training}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_spectrograms.png}
+\caption{Spectrograms of one test utterance mixed with traffic noise at 5~dB: clean reference, noisy input, and the output of each method.}
+\label{fig:spec}
+\end{figure*}
+
+\textbf{Cost.} Table~\ref{tab:eff} reports the cost of each method. The CNN has 411{,}393 parameters (1.65~MB in fp32) and about 25.7~million convolutional MACs per second of audio. On one core of an Apple M2 Pro all three methods process four seconds of audio in under 3~ms (RTF below 0.001); the CNN is about 0.7~ms slower than spectral subtraction. Because the STFT and inverse STFT are shared by all methods, they account for most of the measured time.
+
+\begin{table}[t]
+\centering
+\caption{Computational cost on one core of an Apple M2 Pro for a 4~s clip. MB: fp32 model size; MMAC/s: millions of convolutional MACs per second of audio; ms: latency per clip.}
+\label{tab:eff}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lccccc}
+\toprule
+Method & Params & MB & MMAC/s & ms & RTF\\
+\midrule
+Spec.\ subtraction & 0 & -- & -- & 2.2 & 0.0006\\
+Wiener filter & 0 & -- & -- & 2.3 & 0.0006\\
+CNN & 411{,}393 & 1.65 & 25.7 & 2.9 & 0.0007\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+Two patterns stand out. First, the classical methods remove noise (positive $\Delta$SNR, higher PESQ) without improving intelligibility as measured by STOI, whereas the CNN improves all three measures. Gain-based enhancers commonly trade noise reduction against speech distortion and residual artefacts; we did not isolate the cause here. Second, in this setting the cost of the learned model is not its inference compute. At 0.41M parameters and under 26M MACs per second of audio, running the CNN adds less than one millisecond per four seconds of audio on a desktop-class core. The cost lies elsewhere: it needs paired training data and a training run (about 15 minutes on a CPU here), and as discussed below its advantage may depend on how closely deployment noise resembles training noise. Published lightweight models span roughly $10^5$ to $10^6$ parameters~\cite{zhen2020,pandey2023}; our model sits at the lower end of that range, but because our evaluation data differ we make no score comparison with them.
+
+\subsection{Limitations}
+\begin{itemize}
+\item \textbf{In-distribution noise.} Training and test noise are disjoint in time but come from the same recordings and recording sessions; the advantage of the CNN over the classical methods may be smaller on unseen environments, which we did not test.
+\item \textbf{Baseline strength.} The classical methods use fixed parameters and a noise estimate from the first six frames, which fails if speech starts immediately and cannot follow changing noise. Stronger noise trackers and MMSE-based estimators were not evaluated, so the gap to the best classical method is not established.
+\item \textbf{Non-causal model and edge claims.} The CNN looks about 96~ms ahead and is evaluated on whole utterances. We did not build or evaluate a causal streaming version, measure algorithmic latency, or run on embedded hardware; latency was measured on a desktop-class processor. Our parameter and MAC counts support only a feasibility argument for low-power devices. The MAC count covers convolutions only.
+\item \textbf{Statistics.} Results are from a single training run with one seed. No confidence intervals or significance tests are reported, and the 100 test utterances come from two speakers.
+\item \textbf{Scope.} Mixtures are synthetic and additive (no reverberation), English only, at 16~kHz and three SNR levels. Wind noise comes from short concatenated clips. No evaluation on Bangla or other languages was carried out.
+\end{itemize}
+
+\section{Conclusion}
+Under identical, reproducible conditions with real non-stationary noise, a 0.41M-parameter convolutional mask estimator improved PESQ, STOI and SNR over spectral subtraction and Wiener filtering for every noise type and every input SNR we tested, at a very small additional inference cost. The largest gains were on traffic, park and public-square noise and the smallest on restaurant babble. These findings are limited by in-distribution noise, untuned classical baselines, a non-causal model and a single training run. Natural next steps are testing on unseen noise environments, stronger classical baselines, a causal streaming model measured on embedded hardware, and evaluation on Bangla speech.
+
+\begin{thebibliography}{99}
+\bibitem{boll1979} S. F. Boll, ``Suppression of acoustic noise in speech using spectral subtraction,'' \emph{IEEE Trans. Acoust., Speech, Signal Process.}, vol. 27, no. 2, pp. 113--120, Apr. 1979.
+\bibitem{ephraim1984} Y. Ephraim and D. Malah, ``Speech enhancement using a minimum mean-square error short-time spectral amplitude estimator,'' \emph{IEEE Trans. Acoust., Speech, Signal Process.}, vol. 32, no. 6, pp. 1109--1121, Dec. 1984.
+\bibitem{loizou2007} P. C. Loizou, \emph{Speech Enhancement: Theory and Practice}. Boca Raton, FL, USA: CRC Press, 2007.
+\bibitem{xu2015} Y. Xu, J. Du, L.-R. Dai, and C.-H. Lee, ``A regression approach to speech enhancement based on deep neural networks,'' \emph{IEEE/ACM Trans. Audio, Speech, Lang. Process.}, vol. 23, no. 1, pp. 7--19, Jan. 2015.
+\bibitem{wang2014} Y. Wang, A. Narayanan, and D. Wang, ``On training targets for supervised speech separation,'' \emph{IEEE/ACM Trans. Audio, Speech, Lang. Process.}, vol. 22, no. 12, pp. 1849--1858, Dec. 2014.
+\bibitem{valin2018} J.-M. Valin, ``A hybrid DSP/deep learning approach to real-time full-band speech enhancement,'' in \emph{Proc. IEEE Int. Workshop Multimedia Signal Process. (MMSP)}, 2018.
+\bibitem{schroter2022} H. Schr{\"o}ter, A. N. Escalante-B., T. Rosenkranz, and A. Maier, ``DeepFilterNet: A low complexity speech enhancement framework for full-band audio based on deep filtering,'' in \emph{Proc. IEEE ICASSP}, 2022.
+\bibitem{zhen2020} K. Zhen, M. S. Lee, and M. Kim, ``A dual-staged context aggregation method towards efficient end-to-end speech enhancement,'' in \emph{Proc. IEEE ICASSP}, 2020, pp. 366--370.
+\bibitem{pandey2023} A. Pandey, K. Tan, and B. Xu, ``A simple RNN model for lightweight, low-compute and low-latency multichannel speech enhancement in the time domain,'' in \emph{Proc. Interspeech}, 2023, pp. 2478--2482.
+\bibitem{larraza2026} N. A. Larraza and N. de Koeijer, ``Fast-ULCNet: A fast and ultra low complexity network for single-channel speech enhancement,'' arXiv:2601.14925, 2026.
+\bibitem{veaux2013} C. Veaux, J. Yamagishi, and S. King, ``The voice bank corpus: Design, collection and data analysis of a large regional accent speech database,'' in \emph{Proc. Int. Conf. Oriental COCOSDA}, 2013.
+\bibitem{thiemann2013} J. Thiemann, N. Ito, and E. Vincent, ``The Diverse Environments Multi-channel Acoustic Noise Database (DEMAND): A database of multichannel environmental noise recordings,'' \emph{Proc. Meetings on Acoustics}, vol. 19, Art. no. 035081, 2013.
+\bibitem{piczak2015} K. J. Piczak, ``ESC: Dataset for environmental sound classification,'' in \emph{Proc. ACM Int. Conf. Multimedia}, 2015, pp. 1015--1018.
+\bibitem{rix2001} A. W. Rix, J. G. Beerends, M. P. Hollier, and A. P. Hekstra, ``Perceptual evaluation of speech quality (PESQ)---A new method for speech quality assessment of telephone networks and codecs,'' in \emph{Proc. IEEE ICASSP}, 2001, vol. 2, pp. 749--752.
+\bibitem{itu2007} ITU-T, ``Wideband extension to Recommendation P.862 for the assessment of wideband telephone networks and speech codecs,'' Rec. P.862.2, 2007.
+\bibitem{taal2011} C. H. Taal, R. C. Hendriks, R. Heusdens, and J. Jensen, ``An algorithm for intelligibility prediction of time--frequency weighted noisy speech,'' \emph{IEEE Trans. Audio, Speech, Lang. Process.}, vol. 19, no. 7, pp. 2125--2136, Sep. 2011.
+\bibitem{kingma2015} D. P. Kingma and J. Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2015.
+\bibitem{mcfee2015} B. McFee \emph{et al.}, ``librosa: Audio and music signal analysis in Python,'' in \emph{Proc. 14th Python in Science Conf.}, 2015, pp. 18--25.
+\bibitem{paszke2019} A. Paszke \emph{et al.}, ``PyTorch: An imperative style, high-performance deep learning library,'' in \emph{Advances in Neural Information Processing Systems}, vol. 32, 2019.
+\end{thebibliography}
+
+\end{document}

@@ -21,7 +21,7 @@ data/processed/
 *.mp3
 
 # Large model files
-*.pt
+
 *.pth
 *.ckpt
 

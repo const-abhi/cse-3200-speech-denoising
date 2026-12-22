@@ -4,7 +4,7 @@ CSE 3200 research project, RUET. Compares spectral subtraction, Wiener filtering
 
 ## Setup
     uv venv --python 3.12
-    uv pip install librosa scipy numpy matplotlib torch pesq pystoi pandas soundfile streamlit
+    uv pip install -r requirements.txt
 
 ## Data (not included)
 - VoiceBank clean train and test sets (Edinburgh DataShare) into `data/raw/voicebank-demand/`
