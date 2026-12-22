@@ -29,3 +29,4 @@ data/processed/
 *.tmp
 *.log
 data/processed/
+.DS_Store
