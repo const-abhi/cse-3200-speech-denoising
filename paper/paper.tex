@@ -73,10 +73,10 @@ Training minimises the mean squared error between power-compressed magnitudes,
 with $\epsilon=10^{-6}$, using Adam~\cite{kingma2015} with learning rate $10^{-3}$, batch size 16, random 2~s crops and 12 epochs. The checkpoint with the lowest validation loss (epoch 11, 0.0109) is used. Training took about 75~s per epoch on the CPU of an Apple M2 Pro. Implementation uses librosa~\cite{mcfee2015} and PyTorch~\cite{paszke2019}.
 
 \subsection{Metrics and Efficiency Measurement}
-Quality is measured with wideband PESQ~\cite{rix2001,itu2007} and intelligibility with STOI~\cite{taal2011}, both against the clean reference. Waveform SNR is $\mathrm{SNR}(x,\hat x)=10\log_{10}\big(\sum x^2/\sum(x-\hat x)^2\big)$ and the SNR improvement is $\Delta\mathrm{SNR}=\mathrm{SNR}(x,\hat x)-\mathrm{SNR}(x,y)$. Efficiency is reported as parameter count, fp32 model size, multiply--accumulate operations (MACs) per second of audio counted over the convolution layers only, and wall-clock latency. Latency is the median of 30 runs after 5 warm-up runs on a 4~s clip, with a single thread, and covers the complete path of STFT, processing and inverse STFT. The real-time factor (RTF) is latency divided by clip duration.
+Quality is measured with wideband PESQ~\cite{rix2001,itu2007} and intelligibility with STOI~\cite{taal2011}, both against the clean reference. Waveform SNR is $\mathrm{SNR}(x,\hat x)=10\log_{10}\big(\sum x^2/\sum(x-\hat x)^2\big)$ and the SNR improvement is $\Delta\mathrm{SNR}=\mathrm{SNR}(x,\hat x)-\mathrm{SNR}(x,y)$. Efficiency is reported as parameter count, fp32 model size, multiply--accumulate operations (MACs) per second of audio counted over the convolution layers only, and wall-clock latency. Latency is the median of 30 runs after 5 warm-up runs on a 4~s clip, with a single thread, and covers the complete path of STFT, processing and inverse STFT. The real-time factor (RTF) is latency divided by clip duration. Differences between methods are summarised as means of paired per-utterance differences with 95\% percentile bootstrap intervals (2{,}000 resamples over the 100 test utterances, each utterance contributing the mean of its 15 conditions).
 
 \section{Results}
-Table~\ref{tab:overall} gives results averaged over all 1{,}500 test mixtures. No PESQ computation failed. Spectral subtraction and Wiener filtering raise PESQ by 0.219 and 0.147 and $\Delta$SNR by 4.576 and 3.423~dB, but leave STOI essentially unchanged (0.850 and 0.849 against 0.852 for the noisy input). The CNN raises PESQ by 0.663, STOI by 0.027 and $\Delta$SNR by 8.343~dB, and is therefore ahead of the better classical method by 0.444 PESQ, 0.029 STOI and 3.767~dB.
+Table~\ref{tab:overall} gives results averaged over all 1{,}500 test mixtures. No PESQ computation failed. Spectral subtraction and Wiener filtering raise PESQ by 0.219 and 0.146 and $\Delta$SNR by 4.576 and 3.423~dB, but slightly lower STOI (0.850 and 0.849 against 0.852 for the noisy input). The CNN raises PESQ by 0.663, STOI by 0.027 and $\Delta$SNR by 8.343~dB, and is therefore ahead of the better classical method by 0.444 PESQ, 0.029 STOI and 3.767~dB. Table~\ref{tab:ci} gives the paired differences with 95\% intervals: every interval for the CNN comparisons excludes zero, as does the small STOI decrease of the classical methods ($-0.002$).
 
 \begin{table}[t]
 \centering
@@ -93,6 +93,25 @@ CNN (0.41M) & \textbf{1.943} & \textbf{0.879} & \textbf{8.343}\\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{table*}[t]
+\centering
+\caption{Paired mean differences with 95\% bootstrap intervals (resampled over test utterances).}
+\label{tab:ci}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccc}
+\toprule
+Comparison & $\Delta$PESQ & $\Delta$STOI & $\Delta\Delta$SNR (dB)\\
+\midrule
+CNN $-$ SS & +0.444 [0.419, 0.471] & +0.029 [0.026, 0.032] & +3.767 [3.572, 4.042]\\
+CNN $-$ WF & +0.517 [0.490, 0.543] & +0.029 [0.026, 0.032] & +4.920 [4.682, 5.235]\\
+CNN $-$ Noisy & +0.663 [0.639, 0.688] & +0.027 [0.024, 0.030] & --\\
+SS $-$ Noisy & +0.219 [0.207, 0.232] & $-$0.002 [$-$0.003, $-$0.001] & --\\
+WF $-$ Noisy & +0.146 [0.135, 0.157] & $-$0.002 [$-$0.003, $-$0.001] & --\\
+\bottomrule
+\end{tabular}
+\end{table*}
 
 \begin{table*}[t]
 \centering
@@ -170,7 +189,7 @@ Two patterns stand out. First, the classical methods remove noise (positive $\De
 \item \textbf{In-distribution noise.} Training and test noise are disjoint in time but come from the same recordings and recording sessions; the advantage of the CNN over the classical methods may be smaller on unseen environments, which we did not test.
 \item \textbf{Baseline strength.} The classical methods use fixed parameters and a noise estimate from the first six frames, which fails if speech starts immediately and cannot follow changing noise. Stronger noise trackers and MMSE-based estimators were not evaluated, so the gap to the best classical method is not established.
 \item \textbf{Non-causal model and edge claims.} The CNN looks about 96~ms ahead and is evaluated on whole utterances. We did not build or evaluate a causal streaming version, measure algorithmic latency, or run on embedded hardware; latency was measured on a desktop-class processor. Our parameter and MAC counts support only a feasibility argument for low-power devices. The MAC count covers convolutions only.
-\item \textbf{Statistics.} Results are from a single training run with one seed. No confidence intervals or significance tests are reported, and the 100 test utterances come from two speakers.
+\item \textbf{Statistics.} Results are from a single training run with one seed. The intervals in Table~\ref{tab:ci} reflect only the sampling of the 100 test utterances, which come from two speakers; they do not capture variation across training seeds, speakers or noise environments.
 \item \textbf{Scope.} Mixtures are synthetic and additive (no reverberation), English only, at 16~kHz and three SNR levels. Wind noise comes from short concatenated clips. No evaluation on Bangla or other languages was carried out.
 \end{itemize}
 
